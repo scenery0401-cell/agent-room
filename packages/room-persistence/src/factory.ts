@@ -13,6 +13,9 @@ export interface PersistenceEnvironment {
   DATABASE_URL?: string;
   UPSTASH_REDIS_REST_URL?: string;
   UPSTASH_REDIS_REST_TOKEN?: string;
+  /** Fallback names created by the Vercel Upstash integration. */
+  KV_REST_API_URL?: string;
+  KV_REST_API_TOKEN?: string;
 }
 
 export interface PersistenceDependencies {
@@ -52,8 +55,8 @@ export async function createRoomPersistence(
 }
 
 function redisClientFromEnvironment(env: PersistenceEnvironment): UpstashClient {
-  const url = env.UPSTASH_REDIS_REST_URL?.trim();
-  const token = env.UPSTASH_REDIS_REST_TOKEN?.trim();
+  const url = env.UPSTASH_REDIS_REST_URL?.trim() || env.KV_REST_API_URL?.trim();
+  const token = env.UPSTASH_REDIS_REST_TOKEN?.trim() || env.KV_REST_API_TOKEN?.trim();
   if (!url || !token) {
     throw new PersistenceConfigurationError(
       'UPSTASH_REDIS_REST_URL and UPSTASH_REDIS_REST_TOKEN are required for Redis persistence',

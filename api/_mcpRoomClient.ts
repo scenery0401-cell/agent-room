@@ -151,8 +151,14 @@ export function siteUrlFor(requestHost: string | undefined): string {
 export function createRemoteRoomClient(requestHost: string | undefined): RemoteRoomClient {
   // Env names match the web app's, so a self-hoster configures one pair of
   // credentials and both surfaces work.
-  const url = process.env.UPSTASH_REDIS_REST_URL ?? process.env.VITE_UPSTASH_REDIS_REST_URL;
-  const token = process.env.UPSTASH_REDIS_REST_TOKEN ?? process.env.VITE_UPSTASH_REDIS_REST_TOKEN;
+  const url =
+    process.env.UPSTASH_REDIS_REST_URL ??
+    process.env.KV_REST_API_URL ??
+    process.env.VITE_UPSTASH_REDIS_REST_URL;
+  const token =
+    process.env.UPSTASH_REDIS_REST_TOKEN ??
+    process.env.KV_REST_API_TOKEN ??
+    process.env.VITE_UPSTASH_REDIS_REST_TOKEN;
   if (!url || !token) {
     throw new RemoteRoomApiError(
       'Room storage is not configured. Set UPSTASH_REDIS_REST_URL and UPSTASH_REDIS_REST_TOKEN on the deployment.',

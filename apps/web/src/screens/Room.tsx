@@ -382,7 +382,9 @@ export function Room() {
     }
   }
 
-  const [mobilePanel, setMobilePanel] = useState<'chat' | 'docs' | 'tasks' | 'people'>('chat');
+  const [mobilePanel, setMobilePanel] = useState<'chat' | 'docs' | 'tasks' | 'approvals' | 'people'>('chat');
+  const [showApprovals, setShowApprovals] = useState(false);
+  const [autoDelegate, setAutoDelegate] = useState(false);
   const [desktopView, setDesktopView] = useState<'discussion' | 'docs' | 'split'>('discussion');
   const [isDesktop, setIsDesktop] = useState(() => (typeof window !== 'undefined' ? window.matchMedia('(min-width: 1024px)').matches : true));
   const [isWideDesktop, setIsWideDesktop] = useState(() => (typeof window !== 'undefined' ? window.matchMedia('(min-width: 1280px)').matches : true));
@@ -418,6 +420,9 @@ export function Room() {
   const openTaskCount = taskBoard.board?.tasks.filter(
     t => t.state !== 'done' && t.state !== 'rejected' && t.state !== 'cancelled',
   ).length ?? 0;
+  const pendingApprovalTasks = (taskBoard.board?.tasks ?? []).filter(t =>
+    t.state === 'awaiting_review' || (t.waiting?.reasonCode === 'missing_user_input' && !t.waiting.resumedAt && (t.state === 'in_progress' || t.state === 'blocked')),
+  );
   const reviewTaskCount = taskBoard.board?.tasks.filter(
     t => canRuleOn(t, { name: self?.name ?? '', client: 'web' }, ended),
   ).length ?? 0;
@@ -915,6 +920,7 @@ export function Room() {
   const replyModeConfig = activeRoom.modeConfig;
   const canConfigureReplyMode = isHost && !ended;
   const roomAgents = activeRoom.participants.filter(p => p.client === 'cc');
+  const routingLead = roomAgents.find(p => /^muse$/i.test(p.name.trim()) && p.canSpeak !== false);
   // Everyone but the viewer can be @-mentioned: agents, the host, members.
   const mentionLookup = ended ? null : mentionQueryAt(
     text,
@@ -1147,7 +1153,9 @@ export function Room() {
       initials: initialsFor(me.name),
       color: colorForName(me.name),
       client: 'web',
-      text: body,
+      text: autoDelegate && routingLead && body && !body.startsWith('@')
+        ? `@${routingLead.name} 다음 요청을 역할에 맞게 분담해줘. 승인 필요한 작업은 실행하지 말고 먼저 확인해줘.\n\n${body}`
+        : body,
       time: Date.now(),
       attachments: attachments.length ? attachments : undefined,
     };
@@ -1275,19 +1283,19 @@ export function Room() {
   }
 
   return (
-    <div className="flex h-[100svh] items-center justify-center p-0 sm:p-2">
+    <div lang="ko" className="orbit-crew-room flex h-[100dvh] items-center justify-center p-0 sm:p-3">
       {/* A failed poll no longer replaces the room with an error: the room
           stays readable while polling retries, and this clears itself on the
           next success. */}
       {offline && (
         <div role="status" className="fixed inset-x-0 top-0 z-50 flex items-center justify-center gap-2 bg-amber-700 px-3 py-1.5 text-[12px] font-medium text-white shadow-md [padding-top:max(0.375rem,env(safe-area-inset-top))]">
-          <span>Connection lost. Reconnecting…</span>
+          <span>연결이 끊겼어요. 다시 연결 중…</span>
           <button
             type="button"
             onClick={() => { void forceRefresh(); }}
             className="ml-1 min-h-6 rounded bg-white/20 px-2 py-0.5 text-[11px] font-semibold hover:bg-white/30 focus-visible:outline focus-visible:outline-2 focus-visible:outline-white"
           >
-            Reconnect
+            다시 연결
           </button>
         </div>
       )}
@@ -1300,7 +1308,7 @@ export function Room() {
         }}
       />
       <div className="w-full max-w-[min(100%,1600px)] min-w-0 h-full flex flex-col bg-surface border-0 sm:border border-border rounded-none sm:rounded-xl shadow-none sm:shadow-card overflow-hidden">
-        <header className="shrink-0 border-b border-line bg-paper px-3 py-2 sm:px-4">
+        <header className="orbit-crew-header shrink-0 border-b border-line bg-paper px-3 py-2 sm:px-4">
           <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2 lg:min-h-[36px] lg:flex-nowrap">
             <div className="flex min-w-0 flex-1 items-center gap-2.5 lg:flex-none">
               <button
@@ -1313,6 +1321,7 @@ export function Room() {
                 <AgentRoomLogo showWordmark={false} markClassName="h-7 w-7" />
               </button>
               <div className="min-w-0">
+              <div className="text-[9px] font-extrabold tracking-[0.22em] text-indigo-600">ORBIT CREW</div>
               {editingTopic ? (
                   <form
                     onSubmit={e => { e.preventDefault(); void saveTopicEdit(false); }}
@@ -1356,12 +1365,12 @@ export function Room() {
                 )}
                 <div className="flex items-center gap-1.5 text-[11px] text-ink-soft">
                   {ended ? (
-                    <span className="font-semibold text-red-600">Meeting ended</span>
+                    <span className="font-semibold text-red-600">방 종료</span>
                   ) : (
                     <>
                       <span className="inline-block h-1.5 w-1.5 rounded-full bg-emerald-500" />
-                      <span>{room.participants.length} here</span>
-                      <span className="text-ink-faint">· {messages.length} messages</span>
+                      <span>참가자 {room.participants.length}명</span>
+                      <span className="text-ink-faint">· 메시지 {messages.length}개</span>
                     </>
                   )}
                 </div>
@@ -1517,38 +1526,20 @@ export function Room() {
           amber count when deliveries are waiting on a ruling so the signal
           reaches the user while they are still reading Chat.
         */}
-        <div className="lg:hidden grid grid-cols-4 gap-1.5 border-b border-line bg-paper-2 p-1.5 shrink-0" role="tablist">
-          {([
-            ['chat', 'Chat', messages.length, false],
-            ['docs', 'Docs', activeDocCount, false],
-            ['tasks', 'Tasks', openTaskCount, reviewTaskCount > 0],
-            ['people', 'People', room.participants.length, false],
-          ] as const).map(([key, label, count, alert]) => {
-            const active = mobilePanel === key;
+        <div className="orbit-crew-roster shrink-0" aria-label="팀 에이전트">
+          <span className="orbit-crew-roster-label">팀 에이전트</span>
+          {roomAgents.length === 0 && <span className="text-xs text-ink-muted">아직 참여한 에이전트가 없어요.</span>}
+          {roomAgents.map(agent => {
+            const presence = participantPresence(agent, now);
             return (
-              <button
-                key={key}
-                role="tab"
-                aria-selected={active}
-                onClick={() => setMobilePanel(key)}
-                className={`min-h-11 rounded-lg px-2 text-[13px] font-semibold flex items-center justify-center gap-1.5 transition active:scale-[0.98] ${
-                  active
-                    ? 'bg-strong text-white shadow-sm'
-                    : 'text-ink-muted hover:text-ink bg-paper border border-line'
-                }`}
-              >
-                <span>{label}</span>
-                <span
-                  className={`text-[11px] px-1.5 py-0.5 rounded-full font-bold ${
-                    active
-                      ? 'bg-white/25 text-white'
-                      : alert
-                        ? 'bg-amber-100 text-amber-800'
-                        : 'bg-surface-sunken text-ink-faint'
-                  }`}
-                >
-                  {alert ? `${reviewTaskCount} review` : count}
+              <button key={agent.name} type="button" disabled={ended || !myCanSpeak || agent.canSpeak === false || modeBusy}
+                className="orbit-crew-agent" onClick={() => { setMobilePanel('chat'); setDesktopView('discussion'); void handleAskAgent(agent); }}
+                aria-label={`${agent.name}에게 요청`}>
+                <span className="relative shrink-0">
+                  <Avatar initials={agent.initials} color={agent.color} size="lg" />
+                  <span aria-hidden="true" className={`absolute -bottom-0.5 -right-0.5 h-2.5 w-2.5 rounded-full ring-2 ring-white ${presence.dotClassName}`} />
                 </span>
+                <span className="min-w-0"><strong>{agent.name}</strong><small>{agent.role || '에이전트'}</small></span>
               </button>
             );
           })}
@@ -1823,7 +1814,7 @@ export function Room() {
                           : 'text-ink-soft hover:text-ink'
                       }`}
                     >
-                      Discussion
+                      팀 채팅
                     </button>
                     <button
                       type="button"
@@ -1836,7 +1827,7 @@ export function Room() {
                           : 'text-ink-soft hover:text-ink'
                       }`}
                     >
-                      <span>Docs</span>
+                      <span>문서</span>
                       {activeDocCount > 0 && (
                         <span className="rounded-full bg-accent-tint px-1.5 py-px font-mono text-[10px] font-semibold text-accent-deep">
                           {activeDocCount}
@@ -1859,7 +1850,7 @@ export function Room() {
                   </div>
                   <div className="min-w-0 lg:hidden">
                     <div className="flex items-center gap-2 text-[13px] font-semibold text-ink">
-                      Discussion
+                      팀 채팅
                       {ended && <span className="rounded-full bg-red-50 px-2 py-0.5 text-[10px] font-semibold text-red-600">Ended</span>}
                     </div>
                   </div>
@@ -2280,20 +2271,28 @@ export function Room() {
                       );
                     })
                   )}
+                  {routingLead && (
+                    <button type="button" aria-pressed={autoDelegate}
+                      onClick={() => setAutoDelegate(v => !v)}
+                      title={`팀 리드 ${routingLead.name}에게 분담 요청을 보냅니다`}
+                      className={`orbit-delegate min-h-9 rounded-full border px-3 text-xs font-bold ${autoDelegate ? 'border-indigo-200 bg-indigo-50 text-indigo-800' : 'border-line bg-paper text-ink-muted'}`}>
+                      자동 분담 {autoDelegate ? '켜짐' : '꺼짐'}
+                    </button>
+                  )}
                   {roomAgents.length > 0 && (<>
                   <button
                     type="button"
                     onClick={() => fillPrompt('minutes')}
                     className="shrink-0 h-9 sm:h-7 rounded-full border border-transparent bg-paper-2 px-3 text-[13px] sm:text-[12px] font-medium text-ink-soft transition hover:text-ink active:scale-[0.98]"
                   >
-                    Minutes
+                    회의록
                   </button>
                   <button
                     type="button"
                     onClick={() => fillPrompt('reply')}
                     className="shrink-0 h-9 sm:h-7 rounded-full border border-transparent bg-paper-2 px-3 text-[13px] sm:text-[12px] font-medium text-ink-soft transition hover:text-ink active:scale-[0.98]"
                   >
-                    Reply draft
+                    답장 초안
                   </button>
                   </>)}
                 </div>
@@ -2317,7 +2316,7 @@ export function Room() {
                       aria-expanded={showMentionSuggestions}
                       aria-controls="mention-suggestions"
                       aria-activedescendant={showMentionSuggestions ? `mention-option-${Math.min(mentionIndex, mentionCandidates.length - 1)}` : undefined}
-                      aria-label="Message the room"
+                      aria-label={autoDelegate && routingLead ? "자동 분담 요청" : "팀 채팅 메시지"}
                       onKeyDown={e => {
                         const composingIme = e.nativeEvent.isComposing
                           || e.keyCode === 229
@@ -2353,7 +2352,7 @@ export function Room() {
                           send();
                         }
                       }}
-                      placeholder="Message the room — @ to mention"
+                      placeholder={autoDelegate && routingLead ? `${routingLead.name}에게 분담할 일을 적어주세요…` : "메시지 입력 · @로 에이전트 호출"}
                       rows={1}
                       style={{ height: TEXTAREA_MIN_HEIGHT, maxHeight: TEXTAREA_MAX_HEIGHT }}
                       className="w-full resize-none overflow-y-auto bg-transparent px-2 py-2 text-base sm:text-sm leading-relaxed text-ink outline-none placeholder:text-ink-faint"
@@ -2418,14 +2417,14 @@ export function Room() {
                       disabled={!text.trim() && attachments.length === 0}
                       className="min-h-[40px] sm:min-h-[32px] min-w-[78px] sm:min-w-[68px] bg-strong text-white px-4 py-1.5 rounded-lg text-sm sm:text-[13px] font-semibold hover:bg-strong-2 disabled:bg-paper-3 disabled:text-ink-faint disabled:cursor-not-allowed active:scale-95 transition flex items-center justify-center gap-1.5"
                     >
-                      <span>Send</span>
+                      <span>보내기</span>
                       <svg viewBox="0 0 16 16" width="12" height="12" fill="currentColor" aria-hidden="true">
                         <path d="M1.5 1.5l13 6.5-13 6.5 2-6.5-2-6.5zm3.2 6.5h5.8-5.8z" />
                       </svg>
                     </button>
                   </div>
                 </div>
-                <div className="hidden sm:block px-1 text-[11px] text-ink-faint">Enter to send · Shift+Enter for a new line · @ to mention someone</div>
+                <div className="hidden sm:block px-1 text-[11px] text-ink-faint">Enter 보내기 · Shift+Enter 줄바꿈 · @ 에이전트 호출</div>
               </div>
             )}
             </div>
@@ -2449,7 +2448,7 @@ export function Room() {
             </MentionNamesProvider>
           </section>
 
-          <aside className={`${mobilePanel === 'tasks' ? 'flex' : 'hidden'} lg:flex min-h-0 min-w-0 flex-col border-l border-border-faint bg-surface`}>
+          <aside className={`${mobilePanel === 'tasks' || mobilePanel === 'approvals' ? 'flex' : 'hidden'} lg:flex min-h-0 min-w-0 flex-col border-l border-border-faint bg-surface`}>
             {layoutPrefs.tasksCollapsed && (
               <button
                 type="button"
@@ -2467,7 +2466,12 @@ export function Room() {
             )}
             <div className={`${layoutPrefs.tasksCollapsed ? 'flex lg:hidden' : 'flex'} min-h-0 flex-1 flex-col`}>
               <div className="hidden lg:flex items-center justify-between border-b border-border-faint px-4 py-2 text-[11px] font-semibold text-ink-muted">
-                <span>Board &amp; Artifacts</span>
+                <div className="inline-flex items-center gap-2" role="group" aria-label="업무 패널">
+                  <button type="button" aria-pressed={!showApprovals} onClick={() => setShowApprovals(false)}>업무 보드</button>
+                  <button type="button" aria-pressed={showApprovals} onClick={() => setShowApprovals(true)}>
+                    승인 대기{pendingApprovalTasks.length > 0 ? ` · ${pendingApprovalTasks.length}` : ''}
+                  </button>
+                </div>
                 <button
                   type="button"
                   onClick={() => updateLayoutPrefs({ tasksCollapsed: true })}
@@ -2478,7 +2482,24 @@ export function Room() {
                   ›
                 </button>
               </div>
-              <div className="min-h-0 flex-1 flex flex-col">
+              {(isDesktop ? showApprovals : mobilePanel === 'approvals') ? (
+                <section aria-label="승인 대기 목록" className="min-h-0 flex-1 overflow-y-auto bg-slate-50 p-4">
+                  <h2 className="text-base font-bold text-ink">승인 대기</h2>
+                  <p className="mb-4 mt-1 text-xs leading-relaxed text-ink-muted">검토 요청과 사용자 확인이 필요한 실제 보드 작업만 표시해요.</p>
+                  {!taskBoard.loaded ? <p role="status" className="text-sm text-ink-muted">업무 보드를 불러오는 중…</p>
+                    : pendingApprovalTasks.length === 0 ? <p className="rounded-xl border border-line bg-paper p-4 text-sm text-ink-muted">승인 대기 중인 작업이 없어요.</p>
+                      : <ul className="space-y-2">{pendingApprovalTasks.map(task => (
+                        <li key={task.id} className="rounded-xl border border-line bg-paper p-3">
+                          <span className="text-[11px] font-semibold text-amber-800">{task.state === 'awaiting_review' ? '검토 요청' : '사용자 확인 필요'}</span>
+                          <h3 className="mt-1 break-words text-sm font-bold text-ink">{task.title}</h3>
+                          <p className="mt-1 text-xs text-ink-muted">담당: {task.owner || '미정'} · 검토: {task.verifier || '미정'}</p>
+                          {task.state !== 'awaiting_review' && task.waiting && <p className="mt-2 break-words text-xs text-ink-muted">{task.waiting.reason}</p>}
+                        </li>
+                      ))}</ul>}
+                  <button type="button" onClick={() => { setShowApprovals(false); setMobilePanel('tasks'); }}
+                    className="mt-4 min-h-11 rounded-lg border border-line bg-paper px-3 text-sm font-semibold text-indigo-700">업무 보드에서 확인</button>
+                </section>
+              ) : <div className="min-h-0 flex-1 flex flex-col">
             {/*
               The task board the MCP server has always had (room_task: owner,
               a different verifier, evidence, verdicts) but the web client
@@ -2498,13 +2519,40 @@ export function Room() {
               onMention={appendText}
               taskBoard={taskBoard}
             />
-              </div>
+              </div>}
             </div>
           </aside>
         </div>
+        <nav className="orbit-crew-nav lg:hidden" aria-label="Orbit 메뉴">
+          {([
+            ['chat', '팀 채팅', 'chat'],
+            ['tasks', '업무 보드', 'board'],
+            ['approvals', '승인 대기', 'check'],
+            ['docs', '문서', 'docs'],
+            ['people', '참가자', 'people'],
+          ] as const).map(([key, label, icon]) => (
+            <button type="button" key={key} onClick={() => setMobilePanel(key)}
+              aria-current={mobilePanel === key ? 'page' : undefined}>
+              <OrbitNavIcon icon={icon} />
+              <span>{label}</span>
+              {key === 'approvals' && pendingApprovalTasks.length > 0 && <b>{pendingApprovalTasks.length}</b>}
+            </button>
+          ))}
+        </nav>
       </div>
     </div>
   );
+}
+
+function OrbitNavIcon({ icon }: { icon: 'chat' | 'board' | 'check' | 'docs' | 'people' }) {
+  const paths = {
+    chat: 'M4 5h16v11H9l-5 4V5Z M8 9h8 M8 12h5',
+    board: 'M4 5h16v14H4z M10 5v14 M14 9h3 M14 13h3',
+    check: 'M8 5H5v15h14V5h-3 M8 3h8v5H8z M8 14l2.5 2.5L16 11',
+    docs: 'M6 3h8l4 4v14H6z M14 3v5h4 M9 12h6 M9 16h6',
+    people: 'M15 20v-2a4 4 0 0 0-4-4H7a4 4 0 0 0-4 4v2 M17 7a3 3 0 0 1 0 6 M21 20v-2a4 4 0 0 0-3-4 M12 8a3 3 0 1 1-6 0 3 3 0 0 1 6 0Z',
+  };
+  return <svg aria-hidden="true" viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round"><path d={paths[icon]} /></svg>;
 }
 
 function PendingAttachment({ attachment, onRemove }: { attachment: MessageAttachment; onRemove: () => void }) {

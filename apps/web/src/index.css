@@ -310,3 +310,39 @@ mark[data-search-hit="true"].search-hit-active {
   .task-fx-review::after { animation: none; background: none; }
   .task-fx-fade, .task-fx-confetti, .agent-fx-badge { display: none !important; }
 }
+
+/* Orbit Crew room chrome: scoped so join, report and landing stay unchanged. */
+.orbit-crew-room { background: #edf1fa; color: #18213a; }
+.orbit-crew-header { background: linear-gradient(112deg,#fff 28%,#f0efff 100%); }
+.orbit-crew-roster {
+  display: flex; align-items: center; gap: .55rem; overflow-x: auto;
+  scrollbar-width: thin; padding: .6rem .8rem; background: #f6f7ff;
+  border-bottom: 1px solid #e1e5f3;
+}
+.orbit-crew-roster-label { flex: none; color:#4e527a; font-size:.72rem; font-weight:800; }
+.orbit-crew-agent {
+  display:flex; flex:none; align-items:center; gap:.55rem; padding:.4rem .65rem;
+  min-height:44px; max-width:10.5rem; text-align:left; border:1px solid #e3e5f2;
+  border-radius: .85rem; background:#fff; color:#1c2542;
+}
+.orbit-crew-agent strong, .orbit-crew-agent small { display:block; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.orbit-crew-agent strong { font-size:.75rem; }
+.orbit-crew-agent small { color:#555f7a; font-size:.65rem; }
+.orbit-crew-agent:disabled { opacity:.66; }
+.orbit-crew-agent:not(:disabled):hover { border-color:#8b82e9; }
+.orbit-crew-nav {
+  position:relative; flex:none; grid-template-columns:repeat(5,minmax(0,1fr));
+  padding:.3rem .3rem max(.3rem,env(safe-area-inset-bottom)); background:white;
+  border-top:1px solid #e0e5f2; z-index:2;
+}
+@media (max-width:1023px) { .orbit-crew-nav { display:grid; } }
+.orbit-crew-nav button {
+  min-height:48px; position:relative; display:flex; flex-direction:column; align-items:center;
+  justify-content:center; gap:.2rem; border-radius:.7rem; color:#4c5673;
+  font-size:.66rem; font-weight:700; white-space:nowrap; padding:.15rem;
+}
+.orbit-crew-nav button[aria-current="page"] { color:#3d2fa4; background:#eeebff; }
+.orbit-crew-nav b { position:absolute; top:0; right:8%; background:#fed7aa; color:#7c2d12; border-radius:1rem; padding:0 .27rem; }
+.orbit-crew-nav button:focus-visible, .orbit-crew-agent:focus-visible, .orbit-delegate:focus-visible {
+  outline:2px solid #5340d1; outline-offset:-2px;
+}

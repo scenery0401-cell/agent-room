@@ -99,6 +99,7 @@ import {
 } from '@agent-room/upstash-client';
 import type { UpstashClient } from '@agent-room/upstash-client';
 import { dispatchRoomWebhooks, validateWebhookUrl } from './_webhookDispatch.js';
+import { bridgeRoomMessage } from './_orbitBridge.js';
 
 /** Same shape the hosted deployment's client throws, so the tool layer's
  *  error handling is identical on both. */
@@ -760,6 +761,11 @@ export async function appendMessage(
     const cursor = (result as { cursor?: number } | null)?.cursor ?? null;
     await dispatchRoomWebhooks(client.store, room, message, cursor);
   } catch { /* delivery is not the sender's problem */ }
+  // Orbit mention bridge (agent-sent messages). Off unless its env is set;
+  // never fatal, and a sender never wakes itself.
+  if (kind === 'message' && (result as { appended?: boolean } | null)?.appended !== false) {
+    await bridgeRoomMessage(client.store, code, message);
+  }
   return result;
 }
 

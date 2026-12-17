@@ -8,7 +8,13 @@
 // Authorization header the browser sends is ignored.
 
 import type { VercelRequest, VercelResponse } from '@vercel/node';
+import { createClient } from '@agent-room/upstash-client';
 import { ProxyPolicyError, assertAllowedCommand, assertAllowedPipeline } from './_redisProxyPolicy.js';
+import { appendedMessages, bridgeWithin, readBridgeConfig } from './_orbitBridge.js';
+
+// Upper bound on how long a chat write waits for the Orbit mention bridge
+// (only messages that @-mention a configured target ever do any work).
+const BRIDGE_BUDGET_MS = 4_500;
 
 function readServerEnv(): { url: string; token: string } | null {
   const url = process.env.UPSTASH_REDIS_REST_URL ?? process.env.KV_REST_API_URL;
@@ -60,6 +66,22 @@ export default async function handler(req: VercelRequest, res: VercelResponse): 
     return;
   }
   const text = await upstream.text();
+
+  // Orbit mention bridge: a chat message a person sent from the web room may
+  // @-mention a watched agent. Off (and free) unless its server env is set.
+  if (upstream.ok) {
+    const config = readBridgeConfig();
+    if (config) {
+      try {
+        const cmds = (pipeline ? body : [body]) as (string | number)[][];
+        const items = appendedMessages(cmds, JSON.parse(text));
+        if (items.length > 0) {
+          await bridgeWithin(BRIDGE_BUDGET_MS, createClient(env), items, { config });
+        }
+      } catch { /* the chat write already succeeded */ }
+    }
+  }
+
   res.status(upstream.status);
   res.setHeader('Content-Type', 'application/json');
   res.send(text);

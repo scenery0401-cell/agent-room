@@ -102,6 +102,15 @@ describe('mention matching', () => {
     expect(targetsForMessage(msg('@duet @dot', { name: 'Claude Duet' }), DEFAULT_TARGETS).map(t => t.tag)).toEqual(['@dot']);
     expect(targetsForMessage(msg('@dot', { name: 'ChatGPT Dot (2)' }), DEFAULT_TARGETS)).toEqual([]);
   });
+
+  it('wakes Gemini on @gemini, but not when Gemini itself writes it', () => {
+    expect(targetsForMessage(msg('@Gemini 출처 찾아줘'), DEFAULT_TARGETS).map(t => t.tag)).toEqual(['@gemini']);
+    expect(targetsForMessage(msg('@gemini님 확인'), DEFAULT_TARGETS).map(t => t.tag)).toEqual(['@gemini']);
+    expect(targetsForMessage(msg('@gemini', { name: 'Gemini' }), DEFAULT_TARGETS)).toEqual([]);
+    expect(targetsForMessage(msg('@geminis'), DEFAULT_TARGETS)).toEqual([]);
+    const gemini = DEFAULT_TARGETS.find(t => t.tag === '@gemini')!;
+    expect(buildComment([gemini], msg('@gemini 출처 찾아줘'), 60)).toContain('`@gemini` 본방 호출');
+  });
 });
 
 describe('buildComment', () => {

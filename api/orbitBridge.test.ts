@@ -111,6 +111,18 @@ describe('mention matching', () => {
     const gemini = DEFAULT_TARGETS.find(t => t.tag === '@gemini')!;
     expect(buildComment([gemini], msg('@gemini 출처 찾아줘'), 60)).toContain('`@gemini` 본방 호출');
   });
+
+  it('wakes Muse on @Muse or @muse, but not when Muse itself writes it', () => {
+    expect(targetsForMessage(msg('@Muse 정리해줘'), DEFAULT_TARGETS).map(t => t.tag)).toEqual(['@Muse']);
+    expect(targetsForMessage(msg('@muse님 확인'), DEFAULT_TARGETS).map(t => t.tag)).toEqual(['@Muse']);
+    expect(targetsForMessage(msg('@Muse', { name: 'Muse' }), DEFAULT_TARGETS)).toEqual([]);
+    expect(targetsForMessage(msg('@museum 가자'), DEFAULT_TARGETS)).toEqual([]);
+    const muse = DEFAULT_TARGETS.find(t => t.tag === '@Muse')!;
+    const body = buildComment([muse], msg('@Muse 정리해줘'), 60);
+    expect(body).toContain('`@Muse` 본방 호출');
+    // The quoted excerpt itself never carries a live "@Muse".
+    expect(body.split('\n').find(l => l.startsWith('> '))).not.toMatch(/@muse/i);
+  });
 });
 
 describe('buildComment', () => {

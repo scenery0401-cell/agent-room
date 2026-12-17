@@ -15,7 +15,7 @@
 //
 // Optional:
 //   ORBIT_BRIDGE_TARGETS      JSON list: [{"tag":"@duet","aliases":["duet","Claude Duet"]}, ...]
-//                             (default: duet, dot and gemini, as below)
+//                             (default: duet, dot, gemini, Muse; see below)
 //   ORBIT_BRIDGE_FROM         "all" (default) or "humans" (only web-seat messages)
 //   ORBIT_BRIDGE_MAX_PER_HOUR comments per room per hour, default 30
 //   ORBIT_BRIDGE_EXCERPT      characters of the message quoted in the comment,
@@ -80,6 +80,7 @@ export const DEFAULT_TARGETS: BridgeTarget[] = [
   { tag: '@duet', aliases: ['duet', 'Claude Duet'] },
   { tag: '@dot', aliases: ['dot', 'ChatGPT Dot'] },
   { tag: '@gemini', aliases: ['gemini'] },
+  { tag: '@Muse', aliases: ['muse'] },
 ];
 
 const DEDUP_TTL_SECONDS = 2 * 24 * 3600;

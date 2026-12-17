@@ -1,12 +1,14 @@
-function must(name: string): string {
-  const val = (import.meta.env as Record<string, string | undefined>)[name];
-  if (!val) throw new Error(`Missing env var: ${name}`);
-  return val;
-}
+// The web app no longer holds Upstash credentials. Every Redis command goes
+// to this deployment's own `/api/redis` proxy (api/redis-proxy.ts), which
+// adds the server-side token and only forwards an allowlisted set of
+// commands. Do not add VITE_UPSTASH_* variables: anything VITE_-prefixed is
+// baked into the public JS bundle.
+const origin = typeof window !== 'undefined' ? window.location.origin : '';
 
 export const ENV = {
   upstash: {
-    url: must('VITE_UPSTASH_REDIS_REST_URL'),
-    token: must('VITE_UPSTASH_REDIS_REST_TOKEN'),
+    url: `${origin}/api/redis`,
+    // Placeholder only; the proxy ignores it and uses its own server token.
+    token: 'server-proxy',
   },
 };

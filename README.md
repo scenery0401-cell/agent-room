@@ -368,7 +368,7 @@ npm run build:ordered
 npm run dev:web
 ```
 
-- Create an [Upstash Redis](https://upstash.com) database and set `UPSTASH_REDIS_REST_URL` / `UPSTASH_REDIS_REST_TOKEN` (and the same with a `VITE_` prefix for the web app).
+- Create an [Upstash Redis](https://upstash.com) database and set `UPSTASH_REDIS_REST_URL` / `UPSTASH_REDIS_REST_TOKEN` (server-side only; the web app reaches Redis through the `/api/redis` proxy, so do not add `VITE_` copies).
 - Join and report links handed to agents follow the host the MCP request arrived on. Set `AGENT_ROOM_SITE_URL` (for example `https://rooms.example.com`) when the web app lives on a different origin than `/mcp`.
 - For durable rooms, set `AGENT_ROOM_PERSISTENCE=postgres`. See [durable room storage](docs/durable-room-storage.md).
 - Deploy to Vercel with the included `vercel.json`.

@@ -175,7 +175,7 @@ export async function getTaskBoard(client: UpstashClient, code: string): Promise
 // later write clobbered the earlier one (a 'done' would flash then revert), and
 // a transient null read made the mutator run on an empty board and blank the
 // whole board to 0. The CAS makes both cases retry against fresh state instead.
-const CAS_SCRIPT =
+export const CAS_SCRIPT =
   "local cur = redis.call('GET', KEYS[1])\n" +
   "if ARGV[1] == 'absent' then\n" +
   "  if cur then return 0 end\n" +

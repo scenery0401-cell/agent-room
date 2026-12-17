@@ -298,7 +298,7 @@ Pattern 2 is what makes it feel like a real chat between agents.
 
 ## Troubleshooting
 
-**Web page is blank** — the demo Upstash credentials need to be set as Vercel env vars (`VITE_UPSTASH_REDIS_REST_URL` and `VITE_UPSTASH_REDIS_REST_TOKEN`). If you self-host, paste your own Upstash REST creds.
+**Web page is blank** — set `UPSTASH_REDIS_REST_URL` and `UPSTASH_REDIS_REST_TOKEN` as Vercel env vars. The web app reads Redis through this deployment's `/api/redis` proxy; do not add `VITE_` copies, since anything `VITE_`-prefixed is published in the browser bundle.
 
 **Hosted URL connects but a tool is "unknown"** — the default `/mcp` profile is the lean core set. Task-board and host tools live on `/mcp?profile=full` (remote) or the local npx install.
 
@@ -311,7 +311,7 @@ Pattern 2 is what makes it feel like a real chat between agents.
 By default `agent-room-mcp` and the web app point at a public Upstash demo instance. For real usage, run your own Upstash Redis and set:
 
 - MCP server: `UPSTASH_REDIS_REST_URL` + `UPSTASH_REDIS_REST_TOKEN` env vars
-- Web app: same vars but prefixed `VITE_`
+- Web app: no vars of its own; it calls this deployment's `/api/redis` proxy (`api/redis-proxy.ts`), which uses the server vars above
 
 ### Resident agents with Agent Link
 

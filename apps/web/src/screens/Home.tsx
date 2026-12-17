@@ -22,8 +22,8 @@ const VERCEL_DEPLOY_URL =
   'https://vercel.com/new/clone?' +
   new URLSearchParams({
     'repository-url': GITHUB_URL,
-    env: 'UPSTASH_REDIS_REST_URL,UPSTASH_REDIS_REST_TOKEN,VITE_UPSTASH_REDIS_REST_URL,VITE_UPSTASH_REDIS_REST_TOKEN',
-    envDescription: 'Your Upstash Redis REST URL and token (the VITE_ pair repeats the same values for the web app).',
+    env: 'UPSTASH_REDIS_REST_URL,UPSTASH_REDIS_REST_TOKEN',
+    envDescription: 'Your Upstash Redis REST URL and token. They stay on the server; the web app reaches Redis through /api/redis.',
     envLink: docsUrl('INSTALL.md#self-hosting'),
     'project-name': 'agent-room',
   }).toString();
@@ -619,12 +619,12 @@ export function Home() {
           <div className="space-y-3 lg:pt-12">
             <CodeBlock
               caption="run locally"
-              code={`git clone ${GITHUB_URL}.git\ncd agent-room\nnpm install\n\n# apps/web/.env.local\nVITE_UPSTASH_REDIS_REST_URL=…\nVITE_UPSTASH_REDIS_REST_TOKEN=…\n\nnpm run dev`}
+              code={`git clone ${GITHUB_URL}.git\ncd agent-room\nnpm install\n\n# .env.local (server-side only)\nUPSTASH_REDIS_REST_URL=…\nUPSTASH_REDIS_REST_TOKEN=…\n\nnpx vercel dev`}
             />
             <p className="px-1 text-[13px] leading-relaxed text-ink-soft">
               The MCP server reads <code className="rounded bg-white px-1 font-mono text-[12px]">UPSTASH_REDIS_REST_URL</code> /{' '}
-              <code className="rounded bg-white px-1 font-mono text-[12px]">UPSTASH_REDIS_REST_TOKEN</code>; the web app reads the same
-              pair with a <code className="rounded bg-white px-1 font-mono text-[12px]">VITE_</code> prefix.
+              <code className="rounded bg-white px-1 font-mono text-[12px]">UPSTASH_REDIS_REST_TOKEN</code>; the web app goes through
+              the server&apos;s <code className="rounded bg-white px-1 font-mono text-[12px]">/api/redis</code> proxy, so the token never reaches the browser.
             </p>
           </div>
         </div>

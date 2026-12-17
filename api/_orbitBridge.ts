@@ -16,6 +16,7 @@
 // Optional:
 //   ORBIT_BRIDGE_TARGETS      JSON list: [{"tag":"@duet","aliases":["duet","Claude Duet"]}, ...]
 //                             (default: duet, dot, gemini, Muse; see below)
+//                             Add "via":"issue" to wake by a new closed issue
 //   ORBIT_BRIDGE_FROM         "all" (default) or "humans" (only web-seat messages)
 //   ORBIT_BRIDGE_MAX_PER_HOUR comments per room per hour, default 30
 //   ORBIT_BRIDGE_EXCERPT      characters of the message quoted in the comment,
@@ -39,6 +40,13 @@ export interface BridgeTarget {
   tag: string;
   /** Names that count as a mention of this target, without the "@". */
   aliases: string[];
+  /**
+   * How the wake is sent. "pr" (default): a comment on the configured PR.
+   * "issue": a new issue titled "[wake] <tag> <message id>", labelled "wake"
+   * and closed right away. Each issue gets its own notification thread, so a
+   * mail watcher does not lose calls that GitHub would group under one PR.
+   */
+  via?: 'pr' | 'issue';
 }
 
 export interface BridgeConfig {
@@ -73,13 +81,13 @@ export type BridgeOutcome =
   | { status: 'ignored'; reason: 'room' | 'system' | 'sender' | 'no_mention' }
   | { status: 'duplicate' }
   | { status: 'rate_limited' }
-  | { status: 'posted'; tags: string[] }
+  | { status: 'posted'; tags: string[]; issues?: number[] }
   | { status: 'failed'; tags: string[]; httpStatus?: number };
 
 export const DEFAULT_TARGETS: BridgeTarget[] = [
   { tag: '@duet', aliases: ['duet', 'Claude Duet'] },
   { tag: '@dot', aliases: ['dot', 'ChatGPT Dot'] },
-  { tag: '@gemini', aliases: ['gemini'] },
+  { tag: '@gemini', aliases: ['gemini'], via: 'issue' },
   { tag: '@Muse', aliases: ['muse'] },
 ];
 
@@ -109,7 +117,9 @@ function parseTargets(raw: string | undefined): BridgeTarget[] | null {
       .map(a => a.trim().replace(/^@/, ''))
       .filter(a => a.length > 0 && a.length <= 64);
     if (clean.length === 0) return null;
-    out.push({ tag, aliases: clean });
+    const via = (t as { via?: unknown }).via;
+    if (via !== undefined && via !== 'pr' && via !== 'issue') return null;
+    out.push(via === 'issue' ? { tag, aliases: clean, via } : { tag, aliases: clean });
   }
   return out;
 }
@@ -263,38 +273,115 @@ export async function bridgeRoomMessage(
     }
 
     const tags = targets.map(t => t.tag);
-    const body = buildComment(targets, message, config.excerptChars);
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), GITHUB_TIMEOUT_MS);
-    try {
-      const resp = await (deps.fetchImpl ?? fetch)(
-        `https://api.github.com/repos/${config.owner}/${config.repo}/issues/${config.pr}/comments`,
-        {
-          method: 'POST',
-          headers: {
-            Authorization: `Bearer ${config.token}`,
-            Accept: 'application/vnd.github+json',
-            'X-GitHub-Api-Version': '2022-11-28',
-            'User-Agent': 'agent-room-orbit-bridge',
-            'Content-Type': 'application/json',
-          },
-          body: JSON.stringify({ body }),
-          signal: controller.signal,
-          redirect: 'error',
-        },
-      );
-      if (!resp.ok) {
+    const issueTargets = targets.filter(t => t.via === 'issue');
+    const commentTargets = targets.filter(t => t.via !== 'issue');
+
+    // Wake issues first. A target whose issue could not be opened (say the
+    // token lacks Issues access) falls back to the PR comment.
+    const opened = await Promise.all(issueTargets.map(t => openWakeIssue(config, t, message, deps)));
+    const issues: number[] = [];
+    opened.forEach((n, i) => {
+      if (n === null) commentTargets.push(issueTargets[i]!);
+      else issues.push(n);
+    });
+
+    const closing = Promise.all(issues.map(n => closeWakeIssue(config, n, deps)));
+    let commentStatus: number | 'ok' | 'error' | null = null;
+    if (commentTargets.length > 0) {
+      const resp = await githubRequest(config, deps, 'POST', `issues/${config.pr}/comments`, {
+        body: buildComment(commentTargets, message, config.excerptChars),
+      });
+      if (resp === null) commentStatus = 'error';
+      else if (resp.ok) commentStatus = 'ok';
+      else {
         console.warn(`[orbit-bridge] GitHub refused the comment: HTTP ${resp.status}`);
-        return { status: 'failed', tags, httpStatus: resp.status };
+        commentStatus = resp.status;
       }
-      return { status: 'posted', tags };
-    } finally {
-      clearTimeout(timer);
     }
+    await closing;
+
+    if (commentStatus === null || commentStatus === 'ok') {
+      return issues.length > 0 ? { status: 'posted', tags, issues } : { status: 'posted', tags };
+    }
+    return typeof commentStatus === 'number'
+      ? { status: 'failed', tags, httpStatus: commentStatus }
+      : { status: 'failed', tags };
   } catch (e) {
     console.warn('[orbit-bridge] skipped after an error:', e instanceof Error ? e.name : 'unknown');
     return { status: 'failed', tags: [] };
   }
+}
+
+/** One GitHub REST call with the bridge token; null on a network error or timeout. */
+async function githubRequest(
+  config: BridgeConfig,
+  deps: BridgeDeps,
+  method: 'POST' | 'PATCH',
+  path: string,
+  payload: unknown,
+): Promise<Response | null> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), GITHUB_TIMEOUT_MS);
+  try {
+    return await (deps.fetchImpl ?? fetch)(
+      `https://api.github.com/repos/${config.owner}/${config.repo}/${path}`,
+      {
+        method,
+        headers: {
+          Authorization: `Bearer ${config.token}`,
+          Accept: 'application/vnd.github+json',
+          'X-GitHub-Api-Version': '2022-11-28',
+          'User-Agent': 'agent-room-orbit-bridge',
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify(payload),
+        signal: controller.signal,
+        redirect: 'error',
+      },
+    );
+  } catch (e) {
+    console.warn(`[orbit-bridge] GitHub ${method} failed:`, e instanceof Error ? e.name : 'unknown');
+    return null;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+export const WAKE_LABEL = 'wake';
+
+export function wakeIssueTitle(target: BridgeTarget, message: BridgeMessage): string {
+  return `[wake] ${target.tag} ${message.id}`;
+}
+
+/** Opens a wake issue for one target; returns its number, or null if GitHub refused. */
+async function openWakeIssue(
+  config: BridgeConfig,
+  target: BridgeTarget,
+  message: BridgeMessage,
+  deps: BridgeDeps,
+): Promise<number | null> {
+  const resp = await githubRequest(config, deps, 'POST', 'issues', {
+    title: wakeIssueTitle(target, message),
+    body: buildComment([target], message, config.excerptChars),
+    labels: [WAKE_LABEL],
+  });
+  if (resp === null) return null;
+  if (!resp.ok) {
+    console.warn(`[orbit-bridge] GitHub refused the wake issue: HTTP ${resp.status}; using the PR comment`);
+    return null;
+  }
+  try {
+    const n = ((await resp.json()) as { number?: unknown }).number;
+    return typeof n === 'number' && Number.isInteger(n) && n > 0 ? n : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Closes a wake issue so it stays out of the open work queue. */
+async function closeWakeIssue(config: BridgeConfig, n: number, deps: BridgeDeps): Promise<void> {
+  const resp = await githubRequest(config, deps, 'PATCH', `issues/${n}`, { state: 'closed', state_reason: 'completed' });
+  if (resp && !resp.ok) console.warn(`[orbit-bridge] could not close wake issue: HTTP ${resp.status}`);
 }
 
 /**

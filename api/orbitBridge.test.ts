@@ -11,6 +11,7 @@ import {
   type BridgeConfig,
   type BridgeKv,
   type BridgeMessage,
+  wakeIssueTitle,
 } from './_orbitBridge.js';
 
 const ENV = {
@@ -207,6 +208,59 @@ describe('bridgeRoomMessage', () => {
       .toBe('failed');
     for (const call of warn.mock.calls) expect(call.join(' ')).not.toContain('test-token');
     warn.mockRestore();
+  });
+});
+
+describe('wake issues (@gemini)', () => {
+  function githubFake(issueStatus = 201) {
+    return vi.fn(async (url: string, init: RequestInit) => {
+      if (url.endsWith('/issues') && init.method === 'POST') {
+        return new Response(JSON.stringify({ number: 42 }), { status: issueStatus });
+      }
+      return new Response('{}', { status: url.endsWith('/issues/42') ? 200 : 201 });
+    }) as unknown as typeof fetch & ReturnType<typeof vi.fn>;
+  }
+  const calls = (f: ReturnType<typeof vi.fn>) =>
+    f.mock.calls.map(c => [(c[1] as RequestInit).method, String(c[0]).replace('https://api.github.com/repos/someone/queue/', ''), JSON.parse(String((c[1] as RequestInit).body))] as const);
+
+  it('opens a labelled "[wake] @gemini <id>" issue, closes it, and skips the PR', async () => {
+    const fetchImpl = githubFake();
+    const out = await bridgeRoomMessage(memoryKv(), 'ABC-DEF-GHJ', msg('@gemini 출처 찾아줘'), { config: config(), fetchImpl });
+    expect(out).toEqual({ status: 'posted', tags: ['@gemini'], issues: [42] });
+    const c = calls(fetchImpl);
+    expect(c.map(x => `${x[0]} ${x[1]}`)).toEqual(['POST issues', 'PATCH issues/42']);
+    expect(c[0]![2]).toMatchObject({ title: '[wake] @gemini 1797000000000', labels: ['wake'] });
+    expect(c[0]![2].body).toContain('`@gemini` 본방 호출');
+    expect(c[0]![2].body).not.toContain('ABC-DEF-GHJ');
+    expect(c[1]![2]).toEqual({ state: 'closed', state_reason: 'completed' });
+  });
+
+  it('keeps the others on the PR comment', async () => {
+    const fetchImpl = githubFake();
+    const out = await bridgeRoomMessage(memoryKv(), 'ABC-DEF-GHJ', msg('@duet @gemini 같이 봐줘'), { config: config(), fetchImpl });
+    expect(out).toEqual({ status: 'posted', tags: ['@duet', '@gemini'], issues: [42] });
+    const comment = calls(fetchImpl).find(x => x[1] === 'issues/3/comments')!;
+    expect(comment[2].body).toContain('`@duet` 본방 호출');
+    expect(comment[2].body).not.toContain('`@gemini`');
+  });
+
+  it('falls back to the PR comment when the issue is refused', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const fetchImpl = githubFake(403);
+    const out = await bridgeRoomMessage(memoryKv(), 'ABC-DEF-GHJ', msg('@gemini'), { config: config(), fetchImpl });
+    expect(out).toEqual({ status: 'posted', tags: ['@gemini'] });
+    const c = calls(fetchImpl);
+    expect(c.map(x => `${x[0]} ${x[1]}`)).toEqual(['POST issues', 'POST issues/3/comments']);
+    expect(c[1]![2].body).toContain('`@gemini`');
+    warn.mockRestore();
+  });
+
+  it('never lets Gemini wake itself and reads "via" from the targets setting', () => {
+    expect(targetsForMessage(msg('@gemini', { name: 'Gemini' }), DEFAULT_TARGETS)).toEqual([]);
+    const c = config({ ORBIT_BRIDGE_TARGETS: JSON.stringify([{ tag: '@x', aliases: ['x'], via: 'issue' }, { tag: '@y', aliases: ['y'] }]) });
+    expect(c.targets.map(t => t.via)).toEqual(['issue', undefined]);
+    expect(readBridgeConfig({ ...ENV, ORBIT_BRIDGE_TARGETS: JSON.stringify([{ tag: '@x', aliases: ['x'], via: 'mail' }]) })).toBeNull();
+    expect(wakeIssueTitle(DEFAULT_TARGETS.find(t => t.tag === '@gemini')!, msg('', { id: 5 }))).toBe('[wake] @gemini 5');
   });
 });
 

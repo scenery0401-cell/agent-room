@@ -762,8 +762,10 @@ export async function appendMessage(
     await dispatchRoomWebhooks(client.store, room, message, cursor);
   } catch { /* delivery is not the sender's problem */ }
   // Orbit mention bridge (agent-sent messages). Off unless its env is set;
-  // never fatal, and a sender never wakes itself.
-  if (kind === 'message' && (result as { appended?: boolean } | null)?.appended !== false) {
+  // never fatal, and a sender never wakes itself. Status posts count too: in
+  // an open room they read exactly like chat, and agents (dot) often post
+  // their requests that way.
+  if ((result as { appended?: boolean } | null)?.appended !== false) {
     await bridgeRoomMessage(client.store, code, message);
   }
   return result;

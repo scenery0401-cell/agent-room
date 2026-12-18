@@ -212,13 +212,13 @@ describe('RedisRoomPersistence compatibility', () => {
     ]);
   });
 
-  it('expires a production-entry Redis room after a 25-hour clock skip', async () => {
+  it('expires a production-entry Redis room after a 366-day clock skip', async () => {
     const redis = new ExpiringRedis();
     const server = await RoomRecordServer.fromEnvironment({}, { redisClient: redis });
     await server.createRoom(room());
     expect(await server.getRoom(room().code)).toEqual(room());
 
-    redis.advance(25 * 60 * 60);
+    redis.advance(366 * 24 * 60 * 60);
 
     expect(await server.getRoom(room().code)).toBeNull();
   });
@@ -235,6 +235,7 @@ describe('RedisRoomPersistence compatibility', () => {
       ['LTRIM', 'room-msgs:ABC-DEF-GHJ', -500, -1],
       ['EXPIREAT', 'room-msgs:ABC-DEF-GHJ', Math.floor(room().createdAt / 1000) + ROOM_TTL_SECONDS],
       ['EXPIREAT', 'room-msg-count:ABC-DEF-GHJ', Math.floor(room().createdAt / 1000) + ROOM_TTL_SECONDS],
+      ['EXPIREAT', 'room:ABC-DEF-GHJ', Math.floor(room().createdAt / 1000) + ROOM_TTL_SECONDS],
     ]);
   });
 

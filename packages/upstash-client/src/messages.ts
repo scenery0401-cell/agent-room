@@ -309,7 +309,7 @@ export async function appendMessage(
 }
 
 // Internal helper: write a message to the Redis list, pinning TTL to the
-// room's hard 24h deadline and keeping the absolute-count counter in lockstep.
+// room's hard TTL deadline and keeping the absolute-count counter in lockstep.
 // INCR on the count key MUST sit in the same pipeline as RPUSH so the count
 // stays in lock-step with the list — listMessages relies on the invariant
 // `totalCount - listLen = number of LTRIMmed entries` to compensate cursors.
@@ -333,6 +333,10 @@ async function rpushMessage(
     ['LTRIM', msgsKey(code), -MAX_MESSAGES_PER_ROOM, -1],
     ['EXPIREAT', msgsKey(code), expireAt],
     ['EXPIREAT', msgCountKey(code), expireAt],
+    // Also re-pin the room key itself: rooms created before a TTL change
+    // keep their old Redis deadline (casRoom writes KEEPTTL), so the next
+    // message after deploy extends them to createdAt + ROOM_TTL_SECONDS.
+    ['EXPIREAT', `room:${code}`, expireAt],
   ]);
 }
 

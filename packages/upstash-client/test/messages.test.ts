@@ -21,13 +21,13 @@ const APPROVED_ROOM: Room = {
 describe('appendMessage', () => {
   beforeEach(() => vi.restoreAllMocks());
 
-  it('RPUSHes + INCRs the absolute counter, LTRIMs to the cap, and pins TTL on both keys', async () => {
+  it('RPUSHes + INCRs the absolute counter, LTRIMs to the cap, and pins TTL on all keys', async () => {
     const fetchMock = vi.fn()
       // First call: getRoom (speak gate check)
       .mockResolvedValueOnce(mockResp({ result: JSON.stringify(APPROVED_ROOM) }))
-      // Second call: pipeline (RPUSH+INCR+LTRIM+EXPIREAT×2)
+      // Second call: pipeline (RPUSH+INCR+LTRIM+EXPIREAT×3)
       .mockResolvedValueOnce(mockResp([
-        { result: 1 }, { result: 1 }, { result: 'OK' }, { result: 1 }, { result: 1 },
+        { result: 1 }, { result: 1 }, { result: 'OK' }, { result: 1 }, { result: 1 }, { result: 1 },
       ]));
     vi.stubGlobal('fetch', fetchMock);
 
@@ -37,7 +37,7 @@ describe('appendMessage', () => {
     expect(fetchMock).toHaveBeenCalledTimes(2);
     const [, init] = fetchMock.mock.calls[1]!; // pipeline call
     const cmds = JSON.parse((init as any).body);
-    expect(cmds).toHaveLength(5);
+    expect(cmds).toHaveLength(6);
     expect(cmds[0][0]).toBe('RPUSH');
     expect(cmds[0][1]).toBe('room-msgs:ABC-DEF-GHJ');
     // appendMessage enriches every message with reply-mode metadata. In an
@@ -65,6 +65,9 @@ describe('appendMessage', () => {
     expect(cmds[4][0]).toBe('EXPIREAT');
     expect(cmds[4][1]).toBe('room-msg-count:ABC-DEF-GHJ');
     expect(cmds[4][2]).toBe(ROOM_TTL_SECONDS);
+    expect(cmds[5][0]).toBe('EXPIREAT');
+    expect(cmds[5][1]).toBe('room:ABC-DEF-GHJ');
+    expect(cmds[5][2]).toBe(ROOM_TTL_SECONDS);
   });
 
   it('coerces a missing text field to "" before persisting', async () => {

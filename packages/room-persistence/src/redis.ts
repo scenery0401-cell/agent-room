@@ -139,6 +139,7 @@ export class RedisRoomPersistence implements RoomPersistence {
       ['LTRIM', messagesKey(code), -MAX_MESSAGES_PER_ROOM, -1],
       ['EXPIREAT', messagesKey(code), expiresAt],
       ['EXPIREAT', messageCountKey(code), expiresAt],
+      ['EXPIREAT', roomKey(code), expiresAt],
     ]);
     return Number(result[1]);
   }
